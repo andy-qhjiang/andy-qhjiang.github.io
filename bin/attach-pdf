@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Attach a paper's PDF to its entry on the publications page.
+
+al-folio renders a "PDF" button for every bibliography entry that has a `pdf`
+field, serving the file from `assets/pdf/`. This helper does both halves of
+that job in one step:
+
+    bin/attach-pdf ~/Downloads/pykirigami.pdf jiang2026pykirigami
+
+1. copies the file to `assets/pdf/pykirigami.pdf`
+2. adds `pdf = {pykirigami.pdf},` to that entry in `_bibliography/papers.bib`
+
+The next build then shows a PDF button next to the paper on /publications/
+(and on the home page too, if the entry is marked `selected`).
+
+Other commands:
+
+    bin/attach-pdf check                # verify every pdf field resolves
+    bin/attach-pdf detach <key>         # remove the pdf field again
+
+A `pdf` value may also be a full URL, in which case no local copy is needed:
+
+    pdf = {https://example.org/paper.pdf}
+
+Useful options for `add`:
+
+    --name NAME   filename to store the PDF under (defaults to the input name)
+    --force       overwrite an existing, different file of the same name
+    --bib PATH    edit a bibliography other than _bibliography/papers.bib
+
+Run `bin/attach-pdf <command> --help` for details.
+"""
+
+from __future__ import annotations
+
+import argparse
+import filecmp
+import re
+import shutil
+import sys
+from pathlib import Path
+from typing import Iterator, Optional, Tuple
+
+
+def find_site_root(start: Path) -> Path:
+    """Walk up from the script until a Jekyll config is found."""
+    for candidate in (start, *start.parents):
+        if (candidate / "_config.yml").is_file():
+            return candidate
+    return start.parent
+
+
+ROOT = find_site_root(Path(__file__).resolve().parent)
+DEFAULT_BIB = ROOT / "_bibliography" / "papers.bib"
+PDF_DIR = ROOT / "assets" / "pdf"
+
+# `@type{key,` at the start of a line. The body is matched separately below so
+# that braces nested inside field values do not end the entry early.
+ENTRY_RE = re.compile(r"(?m)^@(?P<type>[A-Za-z]+)\s*\{\s*(?P<key>[^,\s]+)\s*,")
+
+# A `pdf = {...}` / `pdf = "..."` field occupying a whole line.
+PDF_FIELD_RE = re.compile(
+    r"(?mi)^(?P<indent>[ \t]*)pdf[ \t]*=[ \t]*(?P<value>\{[^{}]*\}|\"[^\"]*\"|[^,\n{}]+)[ \t]*,?[ \t]*$"
+)
+
+# Any `name = value` line, used to copy the indentation and `=` alignment that
+# the entry already uses.
+FIELD_LINE_RE = re.compile(r"(?m)^(?P<indent>[ \t]+)(?P<name>[A-Za-z][\w-]*)[ \t]*=(?P<value>.*)$")
+
+
+class AttachError(Exception):
+    """A user-facing problem; printed without a traceback."""
+
+
+def iter_entries(text: str) -> Iterator[Tuple[str, int, int]]:
+    """Yield (key, start, closing_brace_index) for every entry in the text."""
+    for match in ENTRY_RE.finditer(text):
+        depth = 1
+        index = match.end()
+        while index < len(text):
+            char = text[index]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    yield match.group("key"), match.start(), index
+                    break
+            index += 1
+
+
+def find_entry(text: str, key: str) -> Optional[Tuple[int, int]]:
+    """Return (start, end) offsets for `key`, matching case-insensitively."""
+    for entry_key, start, end in iter_entries(text):
+        if entry_key == key:
+            return start, end
+    for entry_key, start, end in iter_entries(text):
+        if entry_key.lower() == key.lower():
+            return start, end
+    return None
+
+
+def known_keys(text: str) -> list:
+    return [key for key, _, _ in iter_entries(text)]
+
+
+def field_value(match: "re.Match") -> str:
+    value = match.group("value").strip()
+    if len(value) >= 2 and value[0] in '{"' and value[-1] in '}"':
+        value = value[1:-1].strip()
+    return value
+
+
+def pdf_filename(source: Path, override: Optional[str]) -> str:
+    """Turn a path or an explicit name into a safe file name ending in .pdf."""
+    raw = (override or source.stem).strip().replace(" ", "-")
+    raw = re.sub(r"[^A-Za-z0-9._-]+", "-", raw)
+    raw = re.sub(r"-{2,}", "-", raw).strip("-.")
+    if not raw or raw in {".", ".."}:
+        raise AttachError(f"Cannot derive a file name from {source.name!r}; pass --name.")
+    if not raw.lower().endswith(".pdf"):
+        raw += ".pdf"
+    return raw
+
+
+def is_pdf(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            return handle.read(5) == b"%PDF-"
+    except OSError:
+        return False
+
+
+def build_field_line(entry_text: str, filename: str) -> str:
+    """Format the pdf field to line up with the rest of the entry."""
+    width = len("pdf") + 1
+    indent = "  "
+    field = FIELD_LINE_RE.search(entry_text)
+    if field:
+        indent = field.group("indent")
+        line = entry_text[field.start() : field.end()]
+        width = max(width, line.index("=") - len(indent))
+    return f"{indent}{'pdf'.ljust(width)}= {{{filename}}},"
+
+
+def with_pdf_field(entry_text: str, filename: str) -> str:
+    """Return the entry with its pdf field added or updated."""
+    line = build_field_line(entry_text, filename)
+    existing = PDF_FIELD_RE.search(entry_text)
+    if existing:
+        return entry_text[: existing.start()] + line + entry_text[existing.end() :]
+
+    closing = entry_text.rfind("}")
+    if closing == -1:
+        raise AttachError("Could not find the end of the bibliography entry.")
+    before = entry_text[:closing]
+
+    # BibTeX needs a comma after the last field, but entries are often written
+    # without one. Add it before appending our field, or the entry breaks.
+    trimmed = before.rstrip()
+    if trimmed and not trimmed.endswith(","):
+        before = trimmed + "," + before[len(trimmed) :]
+    if not before.endswith("\n"):
+        before += "\n"
+    return before + line + "\n" + entry_text[closing:]
+
+
+def copy_pdf(source: Path, filename: str, force: bool) -> Path:
+    destination = PDF_DIR / filename
+    if source.resolve() == destination.resolve():
+        return destination
+
+    if destination.exists():
+        if filecmp.cmp(source, destination, shallow=False):
+            print(f"{destination.relative_to(ROOT)} already matches {source}; not copying.")
+            return destination
+        if not force:
+            raise AttachError(
+                f"{destination.relative_to(ROOT)} already exists and is a different file.\n"
+                f"Choose another --name, or pass --force to overwrite it."
+            )
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    print(f"Copied {source} -> {destination.relative_to(ROOT)}")
+    return destination
+
+
+def cmd_add(args: argparse.Namespace) -> int:
+    source = Path(args.pdf).expanduser()
+    if not source.is_file():
+        raise AttachError(f"{source} is not a file.")
+    if not is_pdf(source):
+        raise AttachError(f"{source} does not look like a PDF (missing %PDF- header).")
+
+    bib = Path(args.bib).expanduser()
+    text = bib.read_text(encoding="utf-8")
+    entry = find_entry(text, args.key)
+    if entry is None:
+        keys = ", ".join(known_keys(text)) or "(none)"
+        raise AttachError(f"No entry {args.key!r} in {bib}.\nAvailable keys: {keys}")
+
+    filename = pdf_filename(source, args.name)
+    copy_pdf(source, filename, args.force)
+
+    start, end = entry
+    updated_entry = with_pdf_field(text[start : end + 1], filename)
+    bib.write_text(text[:start] + updated_entry + text[end + 1 :], encoding="utf-8")
+
+    print(f"Linked {args.key!r} to assets/pdf/{filename}")
+    print("Rebuild the site to see the PDF button (e.g. `bundle exec jekyll serve`).")
+    return 0
+
+
+def cmd_detach(args: argparse.Namespace) -> int:
+    bib = Path(args.bib).expanduser()
+    text = bib.read_text(encoding="utf-8")
+    entry = find_entry(text, args.key)
+    if entry is None:
+        keys = ", ".join(known_keys(text)) or "(none)"
+        raise AttachError(f"No entry {args.key!r} in {bib}.\nAvailable keys: {keys}")
+
+    start, end = entry
+    entry_text = text[start : end + 1]
+    field = PDF_FIELD_RE.search(entry_text)
+    if field is None:
+        print(f"{args.key!r} has no pdf field; nothing to remove.")
+        return 0
+
+    absolute_start = start + field.start()
+    line_end = text.find("\n", start + field.end())
+    absolute_end = len(text) if line_end == -1 else line_end + 1
+    bib.write_text(text[:absolute_start] + text[absolute_end:], encoding="utf-8")
+    print(f"Removed the pdf field from {args.key!r}. The file in assets/pdf/ is untouched.")
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    bib = Path(args.bib).expanduser()
+    text = bib.read_text(encoding="utf-8")
+
+    rows = []
+    for key, start, end in iter_entries(text):
+        field = PDF_FIELD_RE.search(text, start, end + 1)
+        if field is None:
+            continue
+        value = field_value(field)
+        if "://" in value:
+            rows.append((key, value, "external"))
+        elif (PDF_DIR / value).is_file():
+            rows.append((key, value, "ok"))
+        else:
+            rows.append((key, value, "MISSING"))
+
+    if not rows:
+        print(f"No pdf fields in {bib}. Add one with: bin/attach-pdf <file.pdf> <key>")
+        return 0
+
+    width = max(len(key) for key, _, _ in rows)
+    missing = 0
+    for key, value, status in rows:
+        if status == "MISSING":
+            missing += 1
+        location = value if status == "external" else f"assets/pdf/{value}"
+        print(f"{key.ljust(width)}  {location:<45}  {status}")
+
+    if missing:
+        print(f"\n{missing} pdf field(s) point at a file that does not exist.", file=sys.stderr)
+        return 1
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="bin/attach-pdf",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    add = subparsers.add_parser(
+        "add",
+        help="copy a PDF into assets/pdf/ and link it to a bibliography entry",
+        description="Copy a PDF into assets/pdf/ and add/update its `pdf` field in the bibliography.",
+    )
+    add.add_argument("pdf", help="path to the PDF to attach")
+    add.add_argument("key", help="BibTeX key of the publication, e.g. jiang2026pykirigami")
+    add.add_argument("--name", help="file name to store the PDF under (default: the input file name)")
+    add.add_argument("--force", action="store_true", help="overwrite an existing different file")
+    add.add_argument("--bib", default=str(DEFAULT_BIB), help="bibliography file (default: _bibliography/papers.bib)")
+    add.set_defaults(func=cmd_add)
+
+    check = subparsers.add_parser("check", help="verify that every pdf field resolves to a file")
+    check.add_argument("--bib", default=str(DEFAULT_BIB), help="bibliography file (default: _bibliography/papers.bib)")
+    check.set_defaults(func=cmd_check)
+
+    detach = subparsers.add_parser("detach", help="remove the pdf field from an entry")
+    detach.add_argument("key", help="BibTeX key of the publication")
+    detach.add_argument("--bib", default=str(DEFAULT_BIB), help="bibliography file (default: _bibliography/papers.bib)")
+    detach.set_defaults(func=cmd_detach)
+
+    return parser
+
+
+def main(argv: Optional[list] = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Allow the shorthand `bin/attach-pdf paper.pdf <key>`.
+    if argv and argv[0] not in {"add", "check", "detach", "-h", "--help"}:
+        argv.insert(0, "add")
+
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except AttachError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except FileNotFoundError as error:
+        print(f"error: {error.filename} does not exist.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
