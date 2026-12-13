@@ -1,0 +1,198 @@
+% CV source — styled after assets/pdf/cv_template.pdf
+% Build:  cd _cv_src && pdflatex cv.tex && pdflatex cv.tex && cp cv.pdf ../assets/pdf/CV.pdf   (or xelatex/lualatex)
+% (run twice so "Page X of Y" resolves)
+\documentclass[11pt,a4paper]{article}
+
+% Fonts: the template is set in Optima.
+%  - XeLaTeX / LuaLaTeX (e.g. Overleaf): uses Lato, a close humanist sans; swap in
+%    "Optima" or "URW Classico" if you have it.
+%  - pdfLaTeX (works with this machine's minimal TeX Live): falls back to Latin Modern Sans.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+  \renewcommand{\familydefault}{\sfdefault}
+\else
+  \usepackage{fontspec}
+  \setmainfont{Lato}[UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]
+\fi
+\usepackage[a4paper,left=1.6cm,right=1.6cm,top=1.6cm,bottom=2.0cm,footskip=1.0cm]{geometry}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- colours ----------
+\definecolor{accent}{HTML}{1F5FA8}   % section title / rule / numbers
+\definecolor{secbg}{HTML}{E3ECF6}    % section band
+\definecolor{sepgray}{HTML}{8A8A8A}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\linespread{1.08}
+\raggedbottom
+
+% ---------- footer: "Page X of Y, last updated at ..." ----------
+\newcommand{\lastupdated}{\today}
+\AtEndDocument{\label{LastPage}}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[R]{\scriptsize Page {\color{accent}\thepage} of \pageref{LastPage}, last updated at \lastupdated}
+
+% ---------- helpers ----------
+\newcommand{\sep}{\enspace{\color{accent}|}\enspace}
+\newcommand{\me}[1]{\underline{#1}}                 % underline own name in author lists
+\newcommand{\weblink}[2]{\href{#1}{\color{accent}\underline{#2}}}
+
+% Section heading: light-blue band with a blue rule underneath
+\newcommand{\cvsection}[1]{%
+  \par\addvspace{14pt}\noindent
+  {\setlength{\fboxsep}{2.5pt}%
+   \colorbox{secbg}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\strut\large\color{accent}\,#1}}}\par
+  \nointerlineskip{\color{accent}\hrule height 0.6pt}\nopagebreak\vspace{7pt}\nopagebreak}
+
+% \cventry{Bold title}{italic detail (optional)}{date}{second line (optional)}
+\newcommand{\cventry}[4]{%
+  \par\noindent
+  \begin{minipage}{\linewidth}% keeps an entry together across page breaks
+  \begin{tabularx}{\linewidth}{@{}X@{\hspace{1em}}r@{}}
+    \textbf{#1}\if\relax\detokenize{#2}\relax\else\sep{\small\itshape #2}\fi & {\small\itshape #3}
+  \end{tabularx}
+  \if\relax\detokenize{#4}\relax\else\par\vspace{0.5pt}#4\fi
+  \end{minipage}\par
+  \vspace{6pt}}
+
+% \cvtalk{event @ venue}{location}{topic}{host (optional)}{date}
+\newcommand{\cvtalk}[5]{%
+  \par\noindent
+  \begin{minipage}{\linewidth}\small
+  \begin{tabularx}{\linewidth}{@{}X@{\hspace{1em}}r@{}}
+    \textbf{#1} & {\itshape #2}\\[1pt]
+    {\itshape Topic: ``#3''\if\relax\detokenize{#4}\relax\else, hosted by #4\fi} & {\itshape #5}
+  \end{tabularx}
+  \end{minipage}\par
+  \vspace{8pt}}
+
+% \cvpub{number}{title}{authors}{venue}
+\newcommand{\cvpub}[4]{%
+  \par\noindent
+  \hangindent=1.8em\hangafter=0
+  \llap{\makebox[1.8em][l]{\color{accent}#1}}\textbf{#2}\\
+  #3\\
+  {\itshape #4}\par\vspace{6pt}}
+\newenvironment{publist}{\par\leftskip=1.8em}{\par\leftskip=0pt}
+
+\newcommand{\subhead}[1]{\par\vspace{2pt}{\color{accent}\itshape #1}\par\vspace{4pt}}
+
+\begin{document}
+
+% ================= HEADER =================
+\begin{center}
+  {\LARGE\bfseries Qinghai JIANG}\\[5pt]
+  {\small Department of Mathematics, The Chinese University of Hong Kong, Shatin, N.T., Hong Kong}\\[1pt]
+  {\small \href{mailto:qhjiang@math.cuhk.edu.hk}{qhjiang@math.cuhk.edu.hk}\sep
+          \href{https://andy-qhjiang.github.io}{https://andy-qhjiang.github.io}}
+\end{center}
+
+% ================= RESEARCH INTERESTS =================
+\cvsection{Research Interests}
+computational kirigami and origami $\rightarrow$ inverse design of deployable structures,
+geometry processing, nonlinear optimization, physics-based simulation;
+previously number theory (theta functions, modular forms).
+
+% ================= EDUCATION =================
+\cvsection{Education}
+\cventry{Ph.D. in Applied Mathematics}{advised by Prof. Gary P.\,T. Choi}{2024 - present}
+  {The Chinese University of Hong Kong, Hong Kong\\
+  {\small Thesis: \textit{Geometric design and simulation of shape-morphing structures}}}
+\cventry{M.Sc. in Mathematics}{advised by Prof. Rufei Ren}{2021 - 2024}
+  {Fudan University, China\\
+   {\small Thesis: \textit{Ramanujan--Mordell type formulas associated to certain theta functions}}}
+\cventry{B.Sc. in Mathematics and Applied Mathematics}{advised by Prof. Dongxi Ye}{2017 - 2021}
+  {Sun Yat-sen University, China\\
+   {\small Thesis: \textit{Proof of some new theta function relations}}}
+
+% ================= HONORS =================
+\cvsection{Honors \& Awards}
+\cventry{Merit Award}{Fudan University}{2023}{}
+\cventry{Maxwealth Fund Scholarship}{Maxwealth Fund Management Co.}{2023}{}
+\cventry{Merit Award}{Fudan University}{2022}{}
+\cventry{China Pacific Insurance Scholarship}{China Pacific Insurance Co.}{2022}{}
+\cventry{Merit Award}{Sun Yat-sen University}{2018-2021}{}
+
+% ================= PUBLICATIONS =================
+\cvsection{Publications}
+\subhead{Journal articles}
+\begin{publist}
+\cvpub{2}{PyKirigami: An interactive Python simulator for kirigami structures}
+  {\me{Qinghai Jiang}, Gary P.\,T. Choi}
+  {Computer Physics Communications, 328:110349, 2026.
+   \normalfont\weblink{https://doi.org/10.1016/j.cpc.2026.110349}{doi}}
+\cvpub{1}{On conjectures of Z.-H. Sun}
+  {Y. Ding, D. Gu, T. Huang, \me{Q. Jiang}, D. Ye}
+  {Results in Mathematics, 77(3):105, 2022.
+   \normalfont\weblink{https://doi.org/10.1007/s00025-022-01640-5}{doi}}
+\end{publist}
+
+\subhead{Preprints}
+\begin{publist}
+\cvpub{1}{A unified geometric design framework for kirigami structures}
+  {\me{Qinghai Jiang}, Gary P.\,T. Choi}
+  {arXiv:2608.30032, 2026.
+   \normalfont\weblink{https://arxiv.org/abs/2608.30032}{arXiv}}
+\end{publist}
+
+% ================= RESEARCH PROJECTS =================
+\cvsection{Research Projects}
+\cventry{Continuum-Informed Simulation of Kirigami Deployment}{ongoing}{2026 - present}
+  {\small Extending PyKirigami beyond rigid tiles with ideal hinges, so that it can simulate deployments that are
+   not pure mechanisms, such as snap-through and boundary-driven buckling. Combining rigid-tile/elastic-hinge
+   models with coarse-grained continuum theories of kirigami, and exploring implicit local/global solvers
+   (projective dynamics) and finite element / finite volume discretizations to speed up the simulation of
+   large sheets.}
+\cventry{Volumetric and Mixed-Dimensional Shape-Morphing Structures}{ongoing}{2026 - present}
+  {\small Designing cuts of a solid cube into rigid cells that deploy exactly under a prescribed rotation law: the
+   joint conditions become linear in the cell geometry, giving a design space in which every structure deploys
+   by construction, with non-penetration enforced along the whole path. Also exploring structures that combine
+   1D rods and 2D sheets, e.g.\ chains whose poses cast prescribed shadows, in the spirit of hand-shadow
+   puppetry.}
+\cventry{A Unified Geometric Design Framework for Kirigami}{}{2024 - 2026}
+  {\small Developed a single constrained-optimization framework (IPOPT; MATLAB with a Python port) for the
+   inverse design of kirigami: since the states of a pattern differ only in which tile corners coincide, one
+   tessellation routine generates every state and edge-length equalities couple them. It designs 2D-to-2D,
+   2D-to-3D and 3D-to-3D shape morphing, compact reconfigurable and rigidly deployable patterns, and one sheet
+   that deploys into both a bowl and a saddle. Derived geometric laws behind these designs (inertia
+   transposition under reconfiguration, the curvature produced by a varying opening, limits of reclosure on
+   curved surfaces); outputs are compatible with PyKirigami for deployment validation.}
+\cventry{Kirigami Deployment Simulation (PyKirigami)}{}{2024 - 2025}
+  {\small Built an open-source 3D rigid-body simulator for kirigami deployment on PyBullet's
+   maximal-coordinate formulation with an impulse-based constraint solver, with collision detection and
+   interactive actuation. Validated kinematic accuracy against analytical solutions (low mean vertex error
+   throughout deployment), ran a sensitivity analysis of actuation parameters, and benchmarked performance
+   against Pymunk.}
+\cventry{Identities for Coefficients of Newforms}{}{2021 - 2022}
+  {\small Used elliptic curves and newforms to prove identities among Fourier coefficients of newforms.}
+
+% ================= TALKS =================
+% Newest first. Leave the 4th argument empty ({}) if there was no host.
+\cvsection{Given Talks}
+\cvtalk{Seminar talk @ Beijing Normal-Hong Kong Baptist University}{Zhuhai, China}{One unified framework for kirigami design}{Prof. Ye}{Dec 7, 2026}
+
+
+% ================= TEACHING =================
+\cvsection{Teaching Assistant}
+\cventry{Mathematics Laboratory}{MATH2221, CUHK}{Spring 2026}{}
+\cventry{Mathematics of Multivariate Data}{MMAT5396, CUHK}{Fall 2025}{}
+\cventry{Mathematics Laboratory}{MATH2221, CUHK}{Spring 2025}{}
+\cventry{Social and Economic Networks}{MMAT5370, CUHK}{Fall 2024}{}
+\cventry{Elementary Number Theory}{Fudan}{Fall 2023}{}
+\cventry{Complex Analysis}{Fudan}{Fall 2022}{}
+
+% ================= SOFTWARE =================
+\cvsection{Software}
+\cventry{PyKirigami}{interactive Python simulator for kirigami structures}{}
+  {\weblink{https://github.com/andy-qhjiang/PyKirigami}{github.com/andy-qhjiang/PyKirigami}}
+
+\end{document}
